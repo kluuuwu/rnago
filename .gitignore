@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+/build/
+/dist/
+/.venv/
+/venv/
+/resources/
+*.app/
+*.tar.gz
+*.html
+!rnago/viewer/index.html
+.DS_Store

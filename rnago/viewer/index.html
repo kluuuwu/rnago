@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rnago</title>
+<style>
+:root { --ink: #1b1b1b; --muted: #666; --rule: #d8d8d3; --tint: #f5f5f2; --pair: #0072B2; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: #fff; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 20px 44px; }
+header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; }
+header p { margin: 0; color: var(--muted); font-size: 14px; }
+footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; line-height: 1.5; }
+footer a { color: inherit; }
+#summary { overflow-wrap: anywhere; }
+h2 { margin: 22px 0 0; font-size: 15px; font-weight: 600; }
+.row h2 { margin: 0; }
+section { margin-top: 18px; }
+label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14px; }
+textarea { width: 100%; padding: 10px; border: 1px solid var(--rule); border-radius: 6px; font: 13px/1.5 ui-monospace, Menlo, monospace; resize: vertical; }
+textarea:focus { outline: 2px solid var(--pair); border-color: transparent; }
+textarea:disabled { opacity: .65; background: var(--tint); }
+.row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+button { padding: 6px 13px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+button.on { background: var(--pair); border-color: var(--pair); color: #fff; }
+button:disabled { opacity: .6; cursor: wait; }
+.hint { color: var(--muted); font-size: 13px; }
+.check { margin: 0; font-weight: 400; font-size: 14px; cursor: pointer; }
+.check:has(input:disabled) { opacity: .6; cursor: wait; }
+.check input { margin: 0 5px 0 0; vertical-align: -1px; }
+#status { margin-top: 12px; padding: 8px 12px; border-radius: 6px; background: var(--tint); font-size: 14px; }
+#status:empty { display: none; }
+#status.error { color: #8b1a00; background: #fdf1ee; }
+svg { display: block; width: 100%; height: auto; }
+svg text.letter { font: 600 10px/1 ui-monospace, Menlo, monospace; cursor: crosshair; }
+svg circle.dot, svg rect.hit { cursor: crosshair; }
+svg path.pair { cursor: pointer; }
+svg text.letter:focus { paint-order: stroke; stroke: #fff; stroke-width: 3px; outline: 1.5px solid var(--ink); }
+svg circle.dot:focus { stroke: var(--ink); stroke-width: 1.5px; }
+svg rect.hit:focus { fill: var(--ink); stroke: var(--ink); stroke-width: 1.5px; }
+svg text.ruler { font: 11px/1 system-ui, sans-serif; fill: var(--muted); user-select: none; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.legend i { display: inline-block; width: 20px; height: 0; border-top: 2.5px solid; margin-right: 6px; vertical-align: middle; }
+#pair-detail { min-height: 20px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; }
+.card h3 { margin: 0 0 2px; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.card .big { font-size: 16px; font-weight: 650; }
+.card p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+pre { margin: 6px 0 0; padding: 10px; background: var(--tint); border-radius: 6px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; max-height: 14em; overflow: auto; user-select: text; -webkit-user-select: text; }
+details { margin-top: 10px; }
+details summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+ul { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>rnago</h1>
+  <p>Local RNA secondary structure prediction</p>
+</header>
+
+<section id="request">
+  <form id="form">
+    <label for="sequence">RNA sequence</label>
+    <textarea id="sequence" rows="4" spellcheck="false" placeholder="Paste an RNA sequence or one FASTA record (T is converted to U)."></textarea>
+    <div class="row">
+      <button class="primary" id="submit" type="submit">Predict</button>
+      <label class="check"><input type="checkbox" id="lookup" checked>Known structures</label>
+      <label class="check"><input type="checkbox" id="family" checked>Rfam families</label>
+      <span class="hint" id="count"></span>
+    </div>
+  </form>
+</section>
+
+<div id="status" role="status" aria-live="polite"></div>
+
+<section id="result" hidden>
+  <h2 id="summary" aria-live="polite"></h2>
+  <div class="row" id="views"></div>
+  <p class="hint" id="subset" hidden></p>
+  <div id="drawing"></div>
+  <div class="legend" id="legend"></div>
+  <div id="pair-detail" role="status" aria-live="polite"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <section>
+    <div class="row"><h2>Dot-bracket</h2><button id="copy" type="button">Copy</button><span class="hint" id="copy-status" role="status"></span></div>
+    <pre id="dot-bracket"></pre>
+    <details id="norm-box"><summary>Normalized sequence</summary><pre id="normalized"></pre>
+      <p class="hint">T becomes U. Ambiguous bases are shown as A and kept unpaired.</p>
+    </details>
+  </section>
+
+  <section id="warning-box" hidden>
+    <h2>Notes</h2>
+    <ul id="warnings"></ul>
+  </section>
+</section>
+
+<footer>
+  <span id="version-note">rnago</span> · Runs locally · GNU AGPL v3 or later ·
+  RibonanzaNet-SS, RNAformer, MultiMolecule (<a href="https://multimolecule.danling.org" target="_blank" rel="noopener noreferrer">multimolecule.danling.org</a>),
+  RNAstructure, Infernal and Rfam retain their own licenses.
+</footer>
+</main>
+
+<!--PREDICTION-->
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var SVG = "http://www.w3.org/2000/svg";
+  var COLOR = { pair: "#0072B2", cross: "#C1440E", unpaired: "#767676", backbone: "#8f8f8a" };
+  var IDLE_HINT = "Hover or click a base or arc to inspect (tab + ← / → / Home / End with keyboard).";
+  var current = null, cachedStructure = null, cachedPartners = null, view = "structure", copySeq = 0;
+
+  function svgElement(tag, attrs, text) {
+    var e = document.createElementNS(SVG, tag);
+    for (var k in attrs) { e.setAttribute(k, attrs[k]); }
+    if (text !== undefined) { e.textContent = text; }
+    return e;
+  }
+  function key(i, j) { return i < j ? i + "," + j : j + "," + i; }
+  function add(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k]; }
+
+  function parseInput(raw) {
+    var text = raw.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
+    if (text.charAt(0) === ">") {
+      var lines = text.split("\n");
+      var id = lines[0].slice(1).trim().split(/\s+/)[0] || "";
+      return { id: id, seq: lines.slice(1).join("").replace(/\s+/g, "") };
+    }
+    return { id: "", seq: text.replace(/\s+/g, "") };
+  }
+
+  function normalizePairs(list, L) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (p) {
+      if (!p || p.length < 2) { return; }
+      var a = p[0], b = p[1];
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) { return; }
+      if (a > b) { var tmp = a; a = b; b = tmp; }
+      if (a < 1 || b > L) { return; }
+      var id = a + "," + b;
+      if (!seen[id]) { seen[id] = true; out.push([a, b]); }
+    });
+    out.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    return out;
+  }
+
+  function pairMeta(rec) {
+    var L = rec.length || 0, crossing = {}, crossingAt = {}, consensus = {};
+    normalizePairs(rec.pseudoknot_pairs, L).forEach(function (p) {
+      crossing[key(p[0], p[1])] = true;
+      crossingAt[p[0]] = p[1];
+      crossingAt[p[1]] = p[0];
+    });
+    normalizePairs(rec.consensus_pairs, L).forEach(function (p) { consensus[key(p[0], p[1])] = true; });
+    return { crossing: crossing, crossingAt: crossingAt, consensus: consensus };
+  }
+
+  function partners(rec) {
+    var L = rec.length || 0;
+    var all = Array.from({length: L + 1}, function () { return []; });
+    normalizePairs(rec.pairs, L).forEach(function (p) { all[p[0]].push(p[1]); all[p[1]].push(p[0]); });
+    return all;
+  }
+
+  function position(i, all, seq) {
+    var base = seq && seq[i - 1] ? " (" + seq[i - 1] + ")" : "";
+    return "Position " + i + base + (all[i].length ? " pairs with " + all[i].join(", ") : " is unpaired") + ".";
+  }
+
+  function attachInteraction(svg, nodes) {
+    var active = 0, pinned = "";
+    nodes.forEach(function (node, i) {
+      node.setAttribute("tabindex", i ? "-1" : "0");
+      node.setAttribute("data-idx", String(i));
+    });
+    function labelOf(el) {
+      return el && el !== svg && el.getAttribute ? el.getAttribute("aria-label") || "" : "";
+    }
+    function setDetail(text) {
+      $("pair-detail").textContent = text || IDLE_HINT;
+    }
+    function activate(node) {
+      var raw = node && node.getAttribute && node.getAttribute("data-idx");
+      var idx = raw !== null && raw !== undefined && raw !== "" ? Number(raw) : NaN;
+      if (Number.isInteger(idx) && nodes[idx]) {
+        if (nodes[active]) { nodes[active].setAttribute("tabindex", "-1"); }
+        active = idx;
+        nodes[active].setAttribute("tabindex", "0");
+      }
+      var text = labelOf(node);
+      if (text) { setDetail(text); }
+    }
+    svg.addEventListener("mouseover", function (event) {
+      var text = labelOf(event && event.target);
+      if (text) { setDetail(text); }
+    });
+    svg.addEventListener("mouseout", function () {
+      var focused = document.activeElement;
+      var focusedText = focused && $("drawing").contains && $("drawing").contains(focused) ? labelOf(focused) : "";
+      setDetail(focusedText || pinned);
+    });
+    svg.addEventListener("click", function (event) {
+      var target = event && event.target;
+      var text = labelOf(target);
+      if (!text) {
+        pinned = "";
+        var curFocus = document.activeElement;
+        if (curFocus && $("drawing").contains && $("drawing").contains(curFocus) && curFocus.blur) { curFocus.blur(); }
+        setDetail("");
+        return;
+      }
+      if (target.getAttribute("data-idx") !== undefined && target.getAttribute("data-idx") !== null) {
+        pinned = "";
+        if (target.focus) { target.focus(); }
+        if (document.activeElement !== target) { pinned = text; }
+        activate(target);
+      } else {
+        var focused = document.activeElement;
+        if (focused && $("drawing").contains && $("drawing").contains(focused) && focused.blur) { focused.blur(); }
+        pinned = text;
+        setDetail(text);
+      }
+    });
+    svg.addEventListener("focusin", function (event) {
+      pinned = "";
+      activate(event && event.target);
+    });
+    svg.addEventListener("focusout", function (event) {
+      var next = event && "relatedTarget" in event ? event.relatedTarget : document.activeElement;
+      var inside = next && $("drawing").contains && $("drawing").contains(next);
+      setDetail(inside ? labelOf(next) : pinned);
+    });
+    svg.addEventListener("keydown", function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+      var next = {ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: nodes.length - 1}[event.key];
+      if (typeof next !== "number") { return; }
+      event.preventDefault();
+      if (nodes[next]) {
+        nodes[next].focus();
+        activate(nodes[next]);
+      }
+    });
+  }
+
+  function structureRecord(rec) {
+    var L = rec.length || 0;
+    var rawPairs = normalizePairs(rec.display_pairs || rec.pairs, L);
+    var pairs = [], used = {};
+    rawPairs.forEach(function (p) {
+      if (!used[p[0]] && !used[p[1]]) {
+        used[p[0]] = used[p[1]] = true;
+        pairs.push(p);
+      }
+    });
+    var isCross = new Array(pairs.length);
+    for (var i = 0; i < pairs.length; i++) {
+      var a = pairs[i][0], b = pairs[i][1];
+      for (var j = i + 1; j < pairs.length && pairs[j][0] < b; j++) {
+        if (pairs[j][0] !== a && pairs[j][1] > b) {
+          isCross[i] = true;
+          isCross[j] = true;
+        }
+      }
+    }
+    var crossing = [];
+    for (var k = 0; k < pairs.length; k++) {
+      if (isCross[k]) { crossing.push(pairs[k]); }
+    }
+    return Object.assign({}, rec, {pairs: pairs, pseudoknot_pairs: crossing});
+  }
+
+  /* ---------- Stem-loop layout ---------- */
+  var HALF = 1.5, RUNG = 1.15, SPACING = 1.25, TAU = 2 * Math.PI;
+
+  function layout(rec, meta) {
+    var L = rec.length || 0, partner = new Array(L + 1).fill(0), stems = {};
+    var at = new Array(L + 1), circle = new Array(L + 1), crossing = meta.crossing;
+    var overlay = [], kept = [];
+    function crossesAny(p, list) {
+      return list.some(function (q) {
+        return (p[0] < q[0] && q[0] < p[1] && p[1] < q[1]) || (q[0] < p[0] && p[0] < q[1] && q[1] < p[1]);
+      });
+    }
+    normalizePairs(rec.pairs, L).forEach(function (p) {
+      if (crossing[key(p[0], p[1])]) { return; }
+      if (!partner[p[0]] && !partner[p[1]] && !crossesAny(p, kept)) {
+        kept.push(p); partner[p[0]] = p[1]; partner[p[1]] = p[0];
+      } else {
+        overlay.push(p);
+      }
+    });
+    var normCross = normalizePairs(rec.pseudoknot_pairs, L);
+    if (normCross.length) {
+      var cmap = {}, crossUnique = [];
+      normCross.forEach(function (p) {
+        if (cmap[p[0]] !== undefined) { overlay.push(p); return; }
+        cmap[p[0]] = p[1];
+        crossUnique.push(p);
+      });
+      var helices = [];
+      crossUnique.forEach(function (p) {
+        if (cmap[p[0] - 1] === p[1] + 1) { return; }
+        var h = [], a = p[0], b = p[1];
+        while (cmap[a] === b) { h.push([a, b]); a++; b--; }
+        if (h.length) { helices.push(h); }
+      });
+      helices.sort(function (a, b) { return b.length - a.length || a[0][0] - b[0][0]; });
+      helices.forEach(function (h) {
+        var clash = h.some(function (p) {
+          return partner[p[0]] || partner[p[1]] || crossesAny(p, kept);
+        });
+        if (!clash) {
+          h.forEach(function (p) { kept.push(p); partner[p[0]] = p[1]; partner[p[1]] = p[0]; });
+        } else {
+          h.forEach(function (p) { overlay.push(p); });
+        }
+      });
+    }
+    function paired(i, j) { return partner[i] === j; }
+    for (var p = 1; p <= L; p++) {
+      var q = partner[p];
+      if (q > p && !paired(p - 1, q + 1)) {
+        var n = 1;
+        while (p + n < q - n && paired(p + n, q - n)) { n++; }
+        stems[key(p, q)] = { i: p, j: q, n: n };
+      }
+    }
+    function loopItems(from, to) {
+      var out = [];
+      for (var p = from; p <= to; p++) {
+        var q = partner[p];
+        if (q > p && stems[key(p, q)]) { out.push(stems[key(p, q)]); p = q; }
+        else if (!q) { out.push(p); }
+      }
+      return out;
+    }
+    function isStem(item) { return typeof item === "object"; }
+    function sum(a, b) { return a + b; }
+
+    var stack = [[loopItems(1, L), null, null]];
+    function stemAt(stem, foot, dir, along) {
+      for (var j = 0; j < stem.n; j++) {
+        at[stem.i + j] = add(add(foot, along, -HALF), dir, (j + 0.5) * RUNG);
+        at[stem.j - j] = add(add(foot, along, HALF), dir, (j + 0.5) * RUNG);
+      }
+      stack.push([loopItems(stem.i + stem.n, stem.j - stem.n), add(foot, dir, stem.n * RUNG), dir]);
+    }
+    function place(items, entry, direction) {
+      var leading = items.indexOf(items.filter(isStem)[0]);
+      if (entry) { items = [{ entry: true }].concat(items); }
+      var ports = items.filter(isStem), m = ports.length;
+      if (!m) { items.forEach(function (p, k) { at[p] = [k * SPACING, 0]; }); return; }
+      var counts = [], after = [], k = -1, offset = entry ? 0 : leading;
+      for (var n = 0; n < items.length; n++) {
+        var it = items[(n + offset) % items.length];
+        if (isStem(it)) { k++; counts.push(0); after.push([]); }
+        else { counts[k]++; after[k].push(it); }
+      }
+      if (m === 1 && !entry) {
+        var foot = [0, 0], dir = [0, 1], along = [-1, 0];
+        var trailing = after[0].slice(0, after[0].length - leading);
+        var ahead = after[0].slice(after[0].length - leading).reverse();
+        trailing.forEach(function (p, n) { at[p] = add(add(foot, along, HALF), along, (n + 0.5) * SPACING); });
+        ahead.forEach(function (p, n) { at[p] = add(add(foot, along, -HALF), along, -(n + 0.5) * SPACING); });
+        stemAt(ports[0], foot, dir, along);
+        return;
+      }
+      var needed = counts.map(function (c) { return 2 * HALF + c * SPACING; });
+      var least = Math.min(m === 2 ? 1.9 : 0.3, TAU / m * 0.9), radius = Math.max(2.4, needed.reduce(sum, 0) / TAU), arc;
+      for (var t = 0; t < 48; t++) {
+        arc = needed.map(function (x) { return Math.max(x, least * radius); });
+        var wider = Math.max(2.4, arc.reduce(sum, 0) / TAU);
+        if (Math.abs(wider - radius) < 1e-9) { break; }
+        radius = wider;
+      }
+      arc = needed.map(function (x) { return Math.max(x, least * radius); });
+      var turn = arc.reduce(sum, 0) / radius;
+      var gaps = m === 1 ? [TAU] : arc.map(function (x) { return x / radius * TAU / turn; });
+      var half = Math.asin(Math.min(1, HALF / radius));
+      var centre = entry ? add(entry, direction, radius) : [0, 0];
+      var start = entry ? Math.atan2(entry[1] - centre[1], entry[0] - centre[0]) : Math.PI / 2;
+      var ring = { centre: centre, radius: radius };
+      var angles = [start];
+      for (k = 1; k < m; k++) { angles[k] = angles[k - 1] + gaps[k - 1]; }
+      for (k = 0; k < m; k++) {
+        after[k].forEach(function (p, n) {
+          var sAngle = angles[k] + half, eAngle = angles[k] + gaps[k] - half;
+          var a = sAngle + (eAngle - sAngle) * (n + 1) / (after[k].length + 1);
+          at[p] = [centre[0] + radius * Math.cos(a), centre[1] + radius * Math.sin(a)];
+          circle[p] = { ring: ring, a: a, start: sAngle, end: eAngle };
+        });
+      }
+      for (k = 0; k < m; k++) {
+        if (k === 0 && entry) { continue; }
+        var a = angles[k], d = [Math.cos(a), Math.sin(a)];
+        stemAt(ports[k], [centre[0] + radius * d[0], centre[1] + radius * d[1]], d, [-Math.sin(a), Math.cos(a)]);
+      }
+    }
+    while (stack.length) {
+      var job = stack.pop();
+      place(job[0], job[1], job[2]);
+    }
+    return { points: at.slice(1), partner: partner, circle: circle, overlay: overlay };
+  }
+
+  /* ---------- Drawings ---------- */
+  function drawStructure(rec, meta, all) {
+    var L = rec.length || 0, W = 960, H = 560, margin = 34;
+    if (L <= 0) {
+      var emptySvg = svgElement("svg", { viewBox: "0 0 " + W + " " + H, role: "group", "aria-label": "RNA secondary structure" });
+      return { svg: emptySvg, overlayKeys: {}, hasPair: false, hasUnpaired: false, hasOverlay: false, drawnConsensus: [] };
+    }
+    var shape = layout(rec, meta), points = shape.points;
+    var left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    for (var idx = 0; idx < points.length; idx++) {
+      var px = points[idx][0], py = points[idx][1];
+      if (px < left) { left = px; }
+      if (px > right) { right = px; }
+      if (py < bottom) { bottom = py; }
+      if (py > top) { top = py; }
+    }
+    var scale = Math.min((W - 2 * margin) / Math.max(right - left, 1), (H - 2 * margin) / Math.max(top - bottom, 1), 12);
+    var mid = [(left + right) / 2, (bottom + top) / 2];
+    var toScreen = function (p) { return [W / 2 + (p[0] - mid[0]) * scale, H / 2 - (p[1] - mid[1]) * scale]; };
+    var goal = points.map(toScreen);
+    var pathParts = [];
+    function addPoint(p) {
+      var sp = toScreen(p);
+      pathParts.push((pathParts.length ? "L" : "M") + sp[0].toFixed(1) + " " + sp[1].toFixed(1));
+    }
+    function addArc(here, delta) {
+      var steps = Math.min(24, Math.max(1, Math.ceil(Math.abs(delta) * here.ring.radius * scale / 6)));
+      for (var s = 1; s < steps; s++) {
+        var angle = here.a + delta * s / steps, c = here.ring.centre, r = here.ring.radius;
+        addPoint([c[0] + r * Math.cos(angle), c[1] + r * Math.sin(angle)]);
+      }
+    }
+    for (var n = 1; n <= L; n++) {
+      addPoint(points[n - 1]);
+      var here = shape.circle[n], next = n < L && shape.circle[n + 1];
+      if (here && next && here.ring === next.ring) { addArc(here, next.a - here.a); }
+      else if (here && n < L) { addArc(here, here.end - here.a); }
+      else if (next) { addArc({ring: next.ring, a: next.start}, next.a - next.start); }
+    }
+    var letters = scale >= 9 && L <= 240;
+    var consensus = meta.consensus, crossingAt = meta.crossingAt;
+
+    var svg = svgElement("svg", { viewBox: "0 0 " + W + " " + H, role: "group", "aria-label": "RNA secondary structure" });
+    var overlayKeys = {}, drawnConsensus = [], hasPair = false, hasUnpaired = false;
+    shape.overlay.forEach(function (pair) {
+      var pa = goal[pair[0] - 1], pb = goal[pair[1] - 1];
+      var pdx = pb[0] - pa[0], pdy = pb[1] - pa[1], plen = Math.hypot(pdx, pdy) || 1;
+      var bend = Math.min(40, plen / 4);
+      var cx = (pa[0] + pb[0]) / 2 - pdy / plen * bend, cy = (pa[1] + pb[1]) / 2 + pdx / plen * bend;
+      var pid = key(pair[0], pair[1]);
+      overlayKeys[pid] = true;
+      if (consensus[pid]) { drawnConsensus.push(pair); }
+      var arc = svgElement("path", {
+        d: "M" + pa[0].toFixed(1) + " " + pa[1].toFixed(1) + " Q" + cx.toFixed(1) + " " + cy.toFixed(1) + " " + pb[0].toFixed(1) + " " + pb[1].toFixed(1),
+        fill: "none", class: "pair", stroke: COLOR.cross, "stroke-width": consensus[pid] ? 3.6 : 1.3, "stroke-dasharray": "4 3",
+      });
+      var arcDetail = "Positions " + pair[0] + " and " + pair[1] + ": crossing pair" +
+        (consensus[pid] ? ", also in the family consensus" : "") + ".";
+      arc.setAttribute("aria-label", arcDetail);
+      svg.appendChild(arc);
+    });
+    svg.appendChild(svgElement("path", { d: pathParts.join(""), fill: "none", stroke: COLOR.backbone, "stroke-width": 1.3, "stroke-linejoin": "round" }));
+    for (var i = 1; i <= L; i++) {
+      var j = shape.partner[i];
+      if (j > i) {
+        hasPair = true;
+        var pid2 = key(i, j);
+        if (consensus[pid2]) { drawnConsensus.push([i, j]); }
+        var a = goal[i - 1], b = goal[j - 1], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+        var gap = letters ? Math.min(4.5, len / 2) : 0;
+        svg.appendChild(svgElement("line", {
+          x1: (a[0] + dx / len * gap).toFixed(1), y1: (a[1] + dy / len * gap).toFixed(1),
+          x2: (b[0] - dx / len * gap).toFixed(1), y2: (b[1] - dy / len * gap).toFixed(1),
+          stroke: COLOR.pair, "stroke-linecap": "round", "stroke-width": consensus[pid2] ? 3.6 : 2.2,
+        }));
+      }
+    }
+    var dotRadius = (1.2 + scale * 0.30).toFixed(1);
+    var nodes = goal.map(function (pt, n) {
+      var pos = n + 1, partner = shape.partner[pos], crossing = crossingAt[pos];
+      if (!partner && !crossing) { hasUnpaired = true; }
+      var colour = partner ? COLOR.pair : (crossing ? COLOR.cross : COLOR.unpaired);
+      var node = letters
+        ? svgElement("text", { x: pt[0].toFixed(1), y: (pt[1] + 3.5).toFixed(1), class: "letter", "text-anchor": "middle", fill: colour }, (rec.sequence || "")[n] || "")
+        : svgElement("circle", { cx: pt[0].toFixed(1), cy: pt[1].toFixed(1), r: dotRadius, class: "dot", fill: colour });
+      var detail = position(pos, all, rec.sequence);
+      var shownPartner = partner || crossing;
+      if (crossing) { detail += " Crossing pair."; }
+      if (shownPartner && consensus[key(pos, shownPartner)]) { detail += " Also in the family consensus."; }
+      if (all[pos].length && !shownPartner) { detail += " Shown only in Arcs view."; }
+      else if (all[pos].length > 1) { detail += " Shown here: " + shownPartner + "."; }
+      node.setAttribute("aria-label", detail);
+      svg.appendChild(node);
+      return node;
+    });
+    attachInteraction(svg, nodes);
+    return { svg: svg, overlayKeys: overlayKeys, hasPair: hasPair, hasUnpaired: hasUnpaired,
+             hasOverlay: shape.overlay.length > 0, drawnConsensus: drawnConsensus };
+  }
+
+  function niceStep(span) {
+    var pow = Math.pow(10, Math.floor(Math.log10(span))), unit = span / pow;
+    return (unit < 1.5 ? 1 : unit < 3.5 ? 2 : unit < 7.5 ? 5 : 10) * pow;
+  }
+
+  function drawArcs(rec, meta, all) {
+    var L = rec.length || 0, crossing = meta.crossing, consensus = meta.consensus, crossingAt = meta.crossingAt;
+    var W = 960, pad = 10, base = 180, letters = L <= 100, H = base + 30;
+    var svg = svgElement("svg", { viewBox: "0 0 " + W + " " + H, role: "group", "aria-label": "Base pairs drawn as arcs" });
+    if (L <= 0) {
+      return { svg: svg, overlayKeys: {}, hasPair: false, hasUnpaired: false, hasOverlay: false, drawnConsensus: [] };
+    }
+    var x = function (p) { return pad + (p - 0.5) / L * (W - 2 * pad); };
+    var pairs = normalizePairs(rec.pairs, L), maxSpan = 0;
+    pairs.forEach(function (p) { maxSpan = Math.max(maxSpan, p[1] - p[0]); });
+    var scale = maxSpan ? Math.min(1, (base - 12) / (0.5 * maxSpan / L * (W - 2 * pad))) : 1;
+    var hasPair = false, hasOverlay = false, drawnConsensus = [];
+    pairs.slice().sort(function (a, b) { return (b[1] - b[0]) - (a[1] - a[0]); }).forEach(function (p) {
+      var x1 = x(p[0]), x2 = x(p[1]);
+      var d = "M" + x1.toFixed(1) + " " + base + " Q" + ((x1 + x2) / 2).toFixed(1) + " " +
+        (base - (x2 - x1) * scale).toFixed(1) + " " + x2.toFixed(1) + " " + base;
+      var id = key(p[0], p[1]);
+      if (crossing[id]) { hasOverlay = true; } else { hasPair = true; }
+      if (consensus[id]) { drawnConsensus.push(p); }
+      var path = svgElement("path", { d: d, fill: "none", class: "pair", stroke: crossing[id] ? COLOR.cross : COLOR.pair,
+                                      "stroke-width": consensus[id] ? 2.6 : 1.5, "stroke-linecap": "round" });
+      var detail = "Positions " + p[0] + " and " + p[1] + ": " + (crossing[id] ? "crossing pair" : "pair") +
+        (consensus[id] ? ", also in the family consensus" : "") + ".";
+      p.forEach(function (i) { if (all[i].length > 1) { detail += " " + position(i, all, rec.sequence); } });
+      path.setAttribute("aria-label", detail);
+      svg.appendChild(path);
+    });
+    svg.appendChild(svgElement("line", { x1: pad, x2: W - pad, y1: base, y2: base, stroke: COLOR.unpaired }));
+    if (!letters) {
+      var step = niceStep(L / 8);
+      for (var pos = step; pos < L; pos += step) {
+        var tx = x(pos);
+        svg.appendChild(svgElement("line", { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: base, y2: base + 5, stroke: COLOR.unpaired }));
+        if (tx <= W - pad - 24) {
+          svg.appendChild(svgElement("text", { x: tx.toFixed(1), y: base + 20, "text-anchor": "middle", class: "ruler" }, pos));
+        }
+      }
+      svg.appendChild(svgElement("text", { x: pad, y: base + 20, class: "ruler" }, 1));
+    }
+    var width = (W - 2 * pad) / L, seq = rec.sequence || "", hasUnpaired = false, nodes = [];
+    for (var n = 0; n < L; n++) {
+      var pos2 = n + 1, letter = seq[n] || "";
+      if (letters && !all[pos2].length) { hasUnpaired = true; }
+      var colour = crossingAt[pos2] ? COLOR.cross : all[pos2].length ? COLOR.pair : COLOR.unpaired;
+      var node = letters
+        ? svgElement("text", { x: x(pos2).toFixed(1), y: base + 22, "text-anchor": "middle", class: "letter", fill: colour }, letter)
+        : svgElement("rect", { x: (x(pos2) - width / 2).toFixed(2), y: base, width: width.toFixed(2), height: 24, class: "hit", fill: "transparent" });
+      var detail2 = position(pos2, all, seq);
+      if (crossingAt[pos2]) { detail2 += " Crossing pair."; }
+      if (all[pos2].some(function (partner2) { return consensus[key(pos2, partner2)]; })) {
+        detail2 += " Also in the family consensus.";
+      }
+      node.setAttribute("aria-label", detail2);
+      svg.appendChild(node);
+      nodes.push(node);
+    }
+    attachInteraction(svg, nodes);
+    return { svg: svg, overlayKeys: crossing, hasPair: hasPair, hasUnpaired: hasUnpaired,
+             hasOverlay: hasOverlay, drawnConsensus: drawnConsensus };
+  }
+
+  function draw() {
+    var holder = $("drawing");
+    holder.innerHTML = "";
+    $("pair-detail").textContent = IDLE_HINT;
+    var rec = view === "arcs" ? current : cachedStructure;
+    var meta = pairMeta(rec);
+    var rendered = view === "arcs" ? drawArcs(rec, meta, cachedPartners) : drawStructure(rec, meta, cachedPartners);
+    holder.appendChild(rendered.svg);
+    var buttons = $("views").querySelectorAll("button");
+    for (var n = 0; n < 2; n++) {
+      var on = (n === 0) === (view === "structure");
+      buttons[n].className = on ? "on" : "";
+      buttons[n].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var items = [];
+    if (rendered.hasPair) { items.push(["pair", "Base pair", COLOR.pair]); }
+    if (rendered.hasUnpaired) {
+      items.push(["unpaired", rec.display_pairs && view === "structure" ? "No pair shown" : "Unpaired base", COLOR.unpaired]);
+    }
+    if (rendered.hasOverlay) { items.push(["cross", "Crossing pair (pseudoknot)", COLOR.cross]); }
+    var allCrossConsensus = false;
+    if (rendered.drawnConsensus.length) {
+      allCrossConsensus = rendered.drawnConsensus.every(function (p) { return rendered.overlayKeys[key(p[0], p[1])]; });
+      items.push(["consensus", "Thick line: family consensus", allCrossConsensus ? COLOR.cross : COLOR.pair]);
+    }
+    var legend = $("legend");
+    legend.innerHTML = "";
+    items.forEach(function (item) {
+      var span = document.createElement("span");
+      var line = document.createElement("i");
+      line.style.borderColor = item[2];
+      if (item[0] === "consensus") { line.style.borderTopWidth = "4px"; }
+      if ((item[0] === "cross" || (item[0] === "consensus" && allCrossConsensus)) && view === "structure") {
+        line.style.borderTopStyle = "dashed";
+      }
+      span.appendChild(line);
+      span.appendChild(document.createTextNode(item[1]));
+      legend.appendChild(span);
+    });
+  }
+
+  /* ---------- Summary cards ---------- */
+  function card(title, value, text) {
+    var c = document.createElement("div");
+    c.className = "card";
+    c.innerHTML = "<h3></h3><div class='big'></div><p></p>";
+    c.children[0].textContent = title;
+    c.children[1].textContent = value;
+    c.children[2].textContent = text;
+    return c;
+  }
+  function percent(x) { return Math.round(100 * x) + "%"; }
+
+  function show(rec) {
+    current = rec;
+    cachedStructure = structureRecord(rec);
+    cachedPartners = partners(rec);
+    var summary = [rec.id, rec.length + " nt", rec.pairs.length + (rec.pairs.length === 1 ? " pair" : " pairs")];
+    if (Number.isFinite(rec.seconds)) { summary.push(rec.seconds + " s"); }
+    $("summary").textContent = summary.filter(Boolean).join(" · ");
+    $("version-note").textContent = rec.version ? "rnago " + rec.version : "rnago";
+    document.title = rec.id ? rec.id + " — rnago" : "rnago";
+    $("normalized").textContent = rec.sequence;
+    $("copy-status").textContent = "";
+
+    view = rec.length > 600 ? "arcs" : "structure";
+    var pkCount = (cachedStructure.pseudoknot_pairs || []).length;
+    if (rec.length <= 600 && cachedStructure.pairs.length && pkCount * 3 >= cachedStructure.pairs.length) {
+      view = "arcs";
+    }
+    var subsetNotes = [];
+    if (rec.display_pairs) {
+      subsetNotes.push("Structure and dot-bracket show " + rec.display_pairs.length +
+        " of " + rec.pairs.length + " pairs (one partner per base); Arcs shows all.");
+    }
+    if (rec.length <= 600 && view === "arcs") {
+      subsetNotes.push("Opened in Arcs because many pairs cross.");
+    }
+    $("subset").hidden = !subsetNotes.length;
+    $("subset").textContent = subsetNotes.join(" ");
+
+    var views = $("views");
+    views.innerHTML = "";
+    ["Structure", "Arcs"].forEach(function (label, n) {
+      var targetView = n ? "arcs" : "structure";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.onclick = function () {
+        if (view === targetView) { return; }
+        view = targetView;
+        draw();
+      };
+      views.appendChild(b);
+    });
+    draw();
+
+    var family = rec.family, tier = rec.tier, cards = $("cards");
+    cards.innerHTML = "";
+    if (tier === "K") {
+      var known = rec.known_structure || {};
+      var methodLabel = known.method ? known.method.charAt(0).toUpperCase() + known.method.slice(1) : "";
+      var parts = [];
+      if (methodLabel && known.resolution) { parts.push(methodLabel + ", " + known.resolution + " Å."); }
+      else if (methodLabel) { parts.push(methodLabel + "."); }
+      else if (known.resolution) { parts.push("Resolution " + known.resolution + " Å."); }
+      if (known.released) { parts.push("Released " + known.released + "."); }
+      cards.appendChild(card("Known structure (Tier K)", known.entry || "PDB match", parts.join(" ")));
+    } else {
+      var tierLabel = tier === "L" ? "Windowed (Tier L)" : (tier === "F" ? "Rfam + models (Tier F)" : "Models only (Tier N)");
+      var tierDetail = tier === "L" && rec.windows
+        ? rec.windows.count + " windows of up to " + rec.windows.length + " nt"
+        : "Whole sequence";
+      cards.appendChild(card("Source", tierLabel, tierDetail));
+      if (rec.models && rec.models.length) {
+        cards.appendChild(card("Models", rec.models.join(" + "), "Pairs ≥ 0.5; helix stacks ≥ 0.3"));
+      }
+      if (family) {
+        var famParts = [];
+        if (family.accession) { famParts.push(family.accession); }
+        if (Number.isFinite(family.evalue)) { famParts.push("E " + family.evalue.toExponential(1)); }
+        if (Number.isFinite(family.qcov)) { famParts.push(percent(family.qcov) + " cov"); }
+        famParts.push(family.blend_weight != null ? "weight " + family.blend_weight : "pairs not used");
+        cards.appendChild(card("Rfam family", family.name, famParts.join(" · ")));
+      }
+    }
+
+    $("dot-bracket").textContent = rec.structure;
+    var warnings = (rec.warnings || []).filter(function (w) {
+      return !(rec.display_pairs && w.indexOf("Structure and dot-bracket omit ") === 0);
+    });
+    $("warning-box").hidden = !warnings.length;
+    $("warnings").innerHTML = "";
+    warnings.forEach(function (w) {
+      var li = document.createElement("li");
+      li.textContent = w;
+      $("warnings").appendChild(li);
+    });
+    $("result").hidden = false;
+    setStatus("");
+  }
+
+  function setStatus(text, error) {
+    var s = $("status");
+    s.textContent = text;
+    s.className = error ? "error" : "";
+    s.setAttribute("role", error ? "alert" : "status");
+    s.setAttribute("aria-live", error ? "assertive" : "polite");
+  }
+
+  function clearResult() {
+    current = cachedStructure = cachedPartners = null;
+    $("result").hidden = true;
+    ["drawing", "legend", "cards", "views", "warnings"].forEach(function (id) { $(id).innerHTML = ""; });
+    ["pair-detail", "dot-bracket", "normalized", "copy-status"].forEach(function (id) { $(id).textContent = ""; });
+    document.title = "rnago";
+    setStatus("");
+  }
+
+  function predict(event) {
+    event.preventDefault();
+    if ($("submit").disabled) { return; }
+    var parsed = parseInput($("sequence").value);
+    var sequence = parsed.seq;
+    var wrong = /[^ACGUTRYSWKMBDHVNacgutryswkmbdhvn]/u.exec(sequence);
+    if (sequence.includes(">")) { return setStatus("Enter one sequence only.", true); }
+    if (wrong) { return setStatus("Use nucleotide letters only. \"" + wrong[0] + "\" is not one.", true); }
+    if (!sequence) { return setStatus("Enter an RNA sequence.", true); }
+    if (sequence.length < 10) { return setStatus("Sequence must be at least 10 nucleotides.", true); }
+    if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.predict !== "function") {
+      return setStatus("This window could not reach the predictor.", true);
+    }
+    clearResult();
+    var button = $("submit");
+    var controls = [button, $("sequence"), $("family"), $("lookup")];
+    var family = $("family").checked, lookup = $("lookup").checked;
+    controls.forEach(function (control) { control.disabled = true; });
+    button.textContent = "Working…";
+    setStatus("Predicting " + sequence.length + " nt…");
+    Promise.resolve().then(function () { return window.pywebview.api.predict(sequence, family, lookup); }).then(function (r) {
+      if (!r || r.error) { throw new Error((r && r.error) || "The prediction failed."); }
+      if (parsed.id) { r.id = parsed.id; }
+      show(r);
+    }).catch(function (e) {
+      clearResult();
+      setStatus(String((e && e.message) || e || "The prediction failed."), true);
+    }).then(function () {
+      controls.forEach(function (control) { control.disabled = false; });
+      button.textContent = "Predict";
+    });
+  }
+
+  var embedded = document.getElementById("prediction");
+  if (embedded) {
+    $("request").hidden = true;
+    try {
+      show(JSON.parse(embedded.textContent));
+    } catch (_) {
+      setStatus("Could not load embedded prediction.", true);
+    }
+  } else {
+    $("form").addEventListener("submit", predict);
+    $("sequence").addEventListener("input", function () {
+      if ($("status").className === "error") { setStatus(""); }
+      var parsed = parseInput($("sequence").value);
+      var n = parsed.seq.includes(">") ? 0 : Array.from(parsed.seq).length;
+      $("count").textContent = n ? n + " nt" : "";
+    });
+    $("sequence").addEventListener("keydown", function (event) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { predict(event); }
+    });
+    if ($("sequence").focus) { $("sequence").focus(); }
+  }
+
+  $("copy").onclick = async function () {
+    var record = current, text = $("dot-bracket").textContent, seq = ++copySeq;
+    $("copy-status").textContent = "";
+    if (!text) {
+      $("copy-status").textContent = "Nothing to copy.";
+      return;
+    }
+    function fallbackCopy() {
+      var copied = false, selected = false, sel = window.getSelection && window.getSelection();
+      try {
+        if (sel) {
+          sel.selectAllChildren($("dot-bracket"));
+          selected = true;
+          copied = !!(document.execCommand && document.execCommand("copy"));
+        }
+      } catch (_) {}
+      if (!copied) {
+        $("copy-status").textContent = selected ? "Selected. Press Ctrl+C / Cmd+C to copy." : "Copy from the box below.";
+        return false;
+      }
+      if (sel && sel.removeAllRanges) { sel.removeAllRanges(); }
+      return true;
+    }
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.copy === "function") {
+      try {
+        if (await window.pywebview.api.copy(text)) {
+          if (current === record && seq === copySeq) { $("copy-status").textContent = "Copied."; }
+          return;
+        }
+      } catch (_) {}
+      if (current !== record || seq !== copySeq) { return; }
+    }
+    var useAsync = !!(typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText &&
+      !(window.location && window.location.protocol === "file:"));
+    if (useAsync) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (e) {
+        if (current !== record || seq !== copySeq || !fallbackCopy()) { return; }
+      }
+    } else if (!fallbackCopy()) {
+      return;
+    }
+    if (current === record && seq === copySeq) { $("copy-status").textContent = "Copied."; }
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+#!/bin/bash
+# Starts a bundled copy of rnago, which brings its own Python interpreter, packages, models,
+# programs and Rfam database. Finder passes no arguments (or a -psn_* LaunchServices flag);
+# the command line passes everything else.
+set -eu
+unset CDPATH
+src=$0
+while [[ -L "$src" ]]; do
+    dir=$(cd -P -- "$(dirname -- "$src")" && pwd)
+    src=$(readlink -- "$src")
+    case "$src" in
+        /*) ;;
+        *) src="$dir/$src" ;;
+    esac
+done
+here=$(cd -P -- "$(dirname -- "$src")" && pwd)
+case "$here" in
+    */Contents/MacOS) root="$(dirname -- "$here")/Resources"; default=app ;;
+    */bin) root=$(dirname -- "$here"); default=--help ;;
+    *) root= ;;
+esac
+if [[ -z "$root" || ! -d "$root/site" || ! -x "$root/python/bin/python3" ]]; then
+    echo "rnago: this script must stay inside its copy of rnago." >&2
+    exit 1
+fi
+if [[ "$root" == *:* ]]; then
+    echo "rnago: bundle path cannot contain ':' ($root)." >&2
+    exit 1
+fi
+for name in "${!RNAGO_@}"; do unset "$name"; done     # the bundled copy always uses the resources it carries
+for name in "${!PYTHON@}"; do unset "$name"; done
+unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+export PYTHONPATH="$root/site" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONSAFEPATH=1
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+export RNAGO_CONFIG="$root/rnago.json"                     # a file that does not exist
+export RNAGO_RNET_DIR="$root/ribonanzanet-ss"
+export RNAGO_RNAFORMER_DIR="$root/RNAformer/models/RNAformer_32M"
+export RNAGO_RNAFORMER_PYTHON="$root/python/bin/python3"
+export RNAGO_RNASTRUCTURE_EXE="$root/rnastructure/bin"
+export RNAGO_DATAPATH="$root/rnastructure/data_tables"
+export RNAGO_RFAM_CM="$root/Rfam.cm"
+export RNAGO_INFERNAL_BIN="$root/infernal/bin"
+if [[ -d "$root/lib" ]]; then export RNAGO_LIBRARY_PATH="$root/lib"; fi
+if [[ "$#" -eq 0 ]] || { [[ "$#" -eq 1 ]] && [[ "$1" == -psn_* ]]; }; then
+    set -- "$default"
+elif [[ "$1" == setup ]]; then
+    echo "This bundle already includes its resources. Use rnago doctor --strict to check them." >&2
+    exit 1
+fi
+exec "$RNAGO_RNAFORMER_PYTHON" -P -m rnago.cli "$@"

@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rnago"
+dynamic = ["version"]
+description = "Local RNA secondary-structure prediction and visualization with optional Rfam family information"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
+dependencies = [
+  "numpy>=1.26,<3",
+  "torch==2.8.0",
+  "multimolecule==0.2.3",
+  # Tested dependency versions for MultiMolecule and RNAformer.
+  "transformers==5.27.1",
+  "pyyaml>=6,<7",
+  "rotary-embedding-torch==0.9.2",
+  # RNAformer imports pkg_resources, which setuptools 82 removed.
+  "setuptools<82",
+  "zstandard>=0.22,<1",
+]
+
+[project.optional-dependencies]
+app = [
+  "pywebview==6.2.1; sys_platform != 'linux'",
+  "pywebview[qt]==6.2.1; sys_platform == 'linux'",
+]
+test = ["pytest"]
+
+[project.urls]
+Repository = "https://github.com/kluuuwu/rnago"
+Issues = "https://github.com/kluuuwu/rnago/issues"
+
+[project.scripts]
+rnago = "rnago.cli:main"
+
+[tool.setuptools]
+packages = ["rnago"]
+
+[tool.setuptools.dynamic]
+version = {attr = "rnago.__version__"}
+
+[tool.setuptools.package-data]
+rnago = ["viewer/index.html", "data/known_structures.csv.gz"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not resources' --strict-markers"
+testpaths = ["tests"]
+markers = ["resources: predictions with the real models; needs `rnago setup`"]
